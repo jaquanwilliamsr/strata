@@ -338,6 +338,18 @@ class Words(unittest.TestCase):
 
 
 class Table(unittest.TestCase):
+    def test_thinkingcap_is_a_supported_selection(self):
+        """The charter's first fine-tune: a qwen4exp file adopted by header fingerprint, so the catalog row and
+        SUPPORTED_SELECTIONS must carry it together (0.2.23's custom-build path)."""
+        table = json.loads((models.ROOT / "data" / "gguf_fingerprints.json").read_text(encoding="utf-8"))
+        self.assertIn("thinkingcap/Q4_K_M", models.SUPPORTED_SELECTIONS)
+        row = table.get("thinkingcap/Q4_K_M")
+        self.assertIsInstance(row, dict)
+        self.assertEqual(row.get("arch"), "qwen4exp")
+        self.assertEqual(row.get("tensors"), 912)
+        self.assertEqual(sorted(row.get("expert_bytes", {})), ["IQ4_XS", "Q4_K", "Q5_K", "Q6_K"])
+        self.assertEqual(len(row.get("files", [])), 2)
+
     def test_every_size_setup_installs_is_in_the_table(self):
         """Setup can install it from --gguf-dir, so the checker in front of it must know it too (0.2.0 knew 7 of 10)."""
         import importlib.util

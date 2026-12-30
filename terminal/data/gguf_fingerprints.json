@@ -441,6 +441,24 @@
   ],
   "repo": "unsloth/Qwen3.8-Flash-Next-GGUF"
  },
+ "thinkingcap/Q4_K_M": {
+  "arch": "qwen4exp",
+  "tensors": 912,
+  "bytes": 35173580288,
+  "expert_bytes": {
+   "IQ4_XS": 2281701376,
+   "Q4_K": 7247757312,
+   "Q5_K": 9412018176,
+   "Q6_K": 1761607680
+  },
+  "experts_bpw": 5.016,
+  "bpw": 4.991,
+  "files": [
+   "ThinkingCap-Qwen4-35B-A3B-Q4_K_M-00001-of-00002.gguf",
+   "ThinkingCap-Qwen4-35B-A3B-Q4_K_M-00002-of-00002.gguf"
+  ],
+  "repo": "bottlecapai/ThinkingCap-Qwen4-35B-A3B-GGUF"
+ },
  "_roles": {
   "blk.N.attn_gate.weight": [
    "IQ3_S",
@@ -495,6 +513,9 @@
    "Q6_K",
    "Q8_0"
   ],
+  "blk.N.attn_qkv_gate.weight": [
+   "Q8_0"
+  ],
   "blk.N.attn_v.weight": [
    "IQ4_XS",
    "Q3_K",
@@ -508,6 +529,8 @@
    "Q2_0",
    "Q5_0",
    "Q5_1",
+   "Q5_K",
+   "Q6_K",
    "Q8_0",
    "TQ2_T",
    "TQK7"
@@ -517,6 +540,7 @@
    "Q2_0",
    "Q4_0",
    "Q5_0",
+   "Q5_K",
    "Q8_0"
   ],
   "blk.N.ffn_gate_exps.weight": [
@@ -580,6 +604,10 @@
    "Q6_K",
    "Q8_0"
   ],
+  "blk.N.hc_attn_down_inject.weight": [
+   "Q5_K",
+   "Q8_0"
+  ],
   "blk.N.hc_attn_inject.weight": [
    "BF16",
    "F32",
@@ -590,11 +618,16 @@
   ],
   "blk.N.hc_attn_up.weight": [
    "BF16",
+   "Q5_K",
    "Q8_0"
   ],
   "blk.N.hc_ffn_down.weight": [
    "BF16",
    "Q6_K",
+   "Q8_0"
+  ],
+  "blk.N.hc_ffn_down_inject.weight": [
+   "Q5_K",
    "Q8_0"
   ],
   "blk.N.hc_ffn_inject.weight": [
@@ -607,6 +640,7 @@
   ],
   "blk.N.hc_ffn_up.weight": [
    "BF16",
+   "Q5_K",
    "Q8_0"
   ],
   "blk.N.indexer.k_norm.weight": [
@@ -620,6 +654,24 @@
   ],
   "blk.N.indexer.q_proj.weight": [
    "BF16"
+  ],
+  "blk.N.nextn.eh_proj.weight": [
+   "Q5_K"
+  ],
+  "blk.N.nextn.enorm.weight": [
+   "F32"
+  ],
+  "blk.N.nextn.hc_head_down.weight": [
+   "Q5_K"
+  ],
+  "blk.N.nextn.hc_head_norm.weight": [
+   "F32"
+  ],
+  "blk.N.nextn.hc_head_up.weight": [
+   "Q5_K"
+  ],
+  "blk.N.nextn.hnorm.weight": [
+   "F32"
   ],
   "blk.N.ple_conv1d.weight": [
    "BF16",
@@ -658,6 +710,9 @@
    "BF16",
    "F32",
    "Q5_K"
+  ],
+  "blk.N.ssm_beta_alpha.weight": [
+   "Q8_0"
   ],
   "blk.N.ssm_conv1d.weight": [
    "F32"
@@ -703,6 +758,7 @@
    "IQ3_S",
    "IQ4_XS",
    "Q3_K",
+   "Q5_K",
    "Q6_K",
    "Q8_0"
   ]
