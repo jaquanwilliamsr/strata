@@ -761,7 +761,8 @@ def apply_cards(cfg: dict, gpus: "list[int] | dict | None") -> None:
                  or exe_low.startswith(("strata-hy4", "strata-inkling")))
     q36 = cfg.get("arch") == "qwen35moe"               # its own engine path (OWN_PATH_FAMILIES): --peer-device, not --layer-split
     hy4f = cfg.get("arch") == "hy4-flash"              # Hy4.1-Flash direct-GGUF: --hy4-peer-device 1, not --layer-split
-    non_split_multi = q36 or hy4f or cfg.get("arch") in ("nemochonk", "muse-glimmer")
+    nemo = cfg.get("arch") == "nemochonk"              # NemoChonk (ncx): --peer-device 1, not --layer-split; Glimmer (muse-glimmer) has no peer flag
+    non_split_multi = q36 or hy4f or nemo or cfg.get("arch") == "muse-glimmer"
     if isinstance(gpus, dict):
         prev_gpu = cfg.get("gpu")
         prev_ordinal = cfg.get("hip_ordinal")
@@ -797,6 +798,8 @@ def apply_cards(cfg: dict, gpus: "list[int] | dict | None") -> None:
             cfg.pop("layer_split", None)
         if q36:
             apply_q36_peer(cfg, on if isinstance(on, list) else None)
+        if nemo:
+            apply_nemo_peer(cfg, on if isinstance(on, list) else None)
         if hy4f:
             apply_hy4_peer(cfg, on if isinstance(on, list) else None)
         return
@@ -813,12 +816,14 @@ def apply_cards(cfg: dict, gpus: "list[int] | dict | None") -> None:
         resolved = _resolve_single_hip_ordinal({**cfg, "gpu_cards": saved_cards}, gpus[0])
         if resolved is not None:
             cfg["hip_ordinal"] = resolved
-    if len(gpus) > 1 and not native_ep and not q36 and not hy4f:
+    if len(gpus) > 1 and not native_ep and not non_split_multi:
         cfg["layer_split"] = cfg.get("layer_split") or "auto"
     else:
         cfg.pop("layer_split", None)
     if q36:
         apply_q36_peer(cfg, gpus if len(gpus) > 1 else None)
+    if nemo:
+        apply_nemo_peer(cfg, gpus if len(gpus) > 1 else None)
     if hy4f:
         apply_hy4_peer(cfg, gpus if len(gpus) > 1 else None)
 
@@ -848,6 +853,24 @@ def apply_q36_peer(cfg: dict, gpus: "list[int] | None") -> None:
     strip("--peer-device")
     if gpus and len(gpus) == 2:
         args += ["--peer-device", "1"]                 # cfg["gpu"] = [main, peer]: the engine's second --gpu slot is ordinal 1
+    cfg["args"] = args
+
+
+def apply_nemo_peer(cfg: dict, gpus: "list[int] | None") -> None:
+    """NemoChonk (ncx) has no layer split: two cards mean the model on the first (Main) card and the expert tier on the
+    second (--peer-device, an ordinal under CUDA_VISIBLE_DEVICES: the start's cards go there Main-first, so the peer is
+    ordinal 1).  One card, or none chosen: --peer-device is dropped, same as the engine not seeing a second card to
+    begin with.  Glimmer (muse-glimmer) has no peer flag (serve/muse_kind.py): its cards stay as they are."""
+    args = [str(a) for a in cfg.get("args") or []]
+
+    def strip(flag: str) -> list[str]:
+        while flag in args:
+            i = args.index(flag)
+            del args[i:i + 2]
+        return args
+    strip("--peer-device")
+    if gpus and len(gpus) == 2:
+        args += ["--peer-device", "1"]                 # cfg["gpu"] = [main, peer]: CUDA_VISIBLE_DEVICES is [main, peer], the peer is the second visible card
     cfg["args"] = args
 
 

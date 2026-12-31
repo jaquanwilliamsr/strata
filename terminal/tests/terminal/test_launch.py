@@ -1750,6 +1750,20 @@ class GpuRolesFlag(unittest.TestCase):
         self.assertEqual(cfg["gpu"], 0)
         self.assertNotIn("--peer-device", cfg["args"])
 
+    def test_nemo_two_cards_get_peer_device_not_layer_split(self):
+        # NemoChonk (ncx) has no layer split either: two cards forward --peer-device 1 (Main first, the peer is the second visible card);
+        # one card drops it, stale or not.  Glimmer keeps no peer flag (covered in test_gpu_plan_main.py).
+        from strata_cli.launch.runner import apply_cards
+        cfg = {"exe": "/x/strata", "arch": "nemochonk", "args": ["--model", "/m/Pack.strata"]}
+        apply_cards(cfg, [1, 0])
+        self.assertEqual(cfg["gpu"], [1, 0])
+        self.assertNotIn("layer_split", cfg)
+        self.assertIn("--peer-device", cfg["args"])
+        self.assertEqual(cfg["args"][cfg["args"].index("--peer-device") + 1], "1")
+        apply_cards(cfg, [0])
+        self.assertEqual(cfg["gpu"], 0)
+        self.assertNotIn("--peer-device", cfg["args"])
+
     def test_q36_kv_in_apply_choices_uses_its_own_widths(self):
         from strata_cli.launch.runner import apply_choices
         cfg = {"exe": "/x/strata", "arch": "qwen35moe", "args": ["--native", "/m.gguf", "--max-context", "65536"]}

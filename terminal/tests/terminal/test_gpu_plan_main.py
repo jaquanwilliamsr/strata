@@ -160,5 +160,44 @@ class SpeedStageOrder(unittest.TestCase):
         self.assertEqual(asked, [1])
 
 
+class NemoPeerForwarding(unittest.TestCase):
+    """NemoChonk (ncx) runs without --layer-split: two cards are the model on Main and the expert tier on the second, forwarded as
+    --peer-device 1 (apply_cards -> apply_nemo_peer).  Glimmer has no peer flag; a stale one from an earlier launch is never left.
+    Faked dicts only, nothing is started or probed.  (qwen35moe's own peer test lives in test_launch.py.)"""
+
+    def test_two_cards_add_the_peer_flag_and_no_layer_split(self):
+        cfg = {"arch": "nemochonk", "args": ["--native", "/m/Pack.strata"]}
+        runner.apply_cards(cfg, [1, 0])
+        self.assertEqual(cfg["gpu"], [1, 0])
+        self.assertIn("--peer-device", cfg["args"])
+        self.assertEqual(cfg["args"][cfg["args"].index("--peer-device") + 1], "1")
+        self.assertNotIn("layer_split", cfg)
+
+    def test_a_stale_peer_value_is_normalized_to_one(self):
+        cfg = {"arch": "nemochonk", "args": ["--peer-device", "0"]}
+        runner.apply_cards(cfg, [1, 0])
+        self.assertEqual(cfg["args"], ["--peer-device", "1"])      # stripped and re-added, not left stale
+
+    def test_one_card_drops_a_stale_peer_flag(self):
+        cfg = {"arch": "nemochonk", "args": ["--peer-device", "0"]}
+        runner.apply_cards(cfg, [1])
+        self.assertEqual(cfg["gpu"], 1)
+        self.assertNotIn("--peer-device", cfg["args"])
+
+    def test_the_roles_dict_keeps_main_first_and_forwards_the_peer(self):
+        cfg = {"arch": "nemochonk", "args": []}
+        runner.apply_cards(cfg, {"gpu": [0, 1], "gpu_roles": {"0": "main", "1": "helper"}, "gpu_order": "as_given"})
+        self.assertEqual(cfg["gpu"], [0, 1])                       # Main (0) first: the peer is the second visible card
+        self.assertEqual(cfg["args"][cfg["args"].index("--peer-device") + 1], "1")
+        self.assertNotIn("layer_split", cfg)
+
+    def test_glimmer_gets_no_peer_flag(self):
+        cfg = {"arch": "muse-glimmer", "args": []}
+        runner.apply_cards(cfg, [1, 0])
+        self.assertEqual(cfg["gpu"], [1, 0])
+        self.assertNotIn("--peer-device", cfg["args"])             # peer flags are NemoChonk-only
+        self.assertNotIn("layer_split", cfg)
+
+
 if __name__ == "__main__":
     unittest.main()

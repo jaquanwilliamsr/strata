@@ -42,6 +42,11 @@ class Sets(unittest.TestCase):
         self.assertEqual(set(N.ENGINE_FLAGS_BY_KIND), {"pack", "gguf"})
         self.assertLessEqual(set(N.PACK_ENGINE_FLAGS.values()), NCX)
 
+    def test_the_peer_device_flag_is_a_pack_flag(self):
+        # the launch runner forwards "--peer-device 1" for a two-card NemoChonk start (runner.apply_nemo_peer); the pack engine takes it
+        self.assertIn("--peer-device", set(N.PACK_ENGINE_FLAGS.values()))
+        # (pack_args(8192, peer_device=1) -> [..., "--peer-device", "1", ...] is asserted in test_pack_args_in_order below)
+
     def test_pack_args_in_order(self):
         self.assertEqual(N.pack_args(65536), ["--ctx", "65536"])
         self.assertEqual(N.pack_args(8192, vision_path="/v", vision_device="cpu", dmtp5_path="/d", peer_device=1, vram_gib=20, ram_gib=48, cpu_experts=6),
