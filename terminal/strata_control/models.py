@@ -1431,9 +1431,15 @@ def plan_import(raw_path: str) -> dict:
             gsq_b = nemochonk_family.build_of_file(shards[0]) or nemochonk_family.GSQRCO_SMARTEST_BUILD
             candidate = {"family": "nemochonk", "model": gsq_b, "basis": "nemochonk_gguf"}
         elif shards and nemochonk_family.is_supported_community_gguf(shards[0]):
-            # #10327 lifted for the IQ2..IQ4 / Q8_0 / Q4_K family: the engine dequantizes them (Unsloth UD builds included); an mtp-*.gguf
-            # beside the model drafts.  The other community quants stay refused below.
-            candidate = {"family": "nemochonk", "model": nemochonk_family.community_size(shards[0]), "basis": "nemochonk_community_gguf"}
+            # the name says the quant can load; the tensor types decide: UD builds (Q5_K/Q6_K attention) and every other mix the
+            # engine does not read is refused with the exact types.  A pure IQ/Q8_0/Q4_K file imports; an mtp-*.gguf beside it drafts.
+            problems = nemochonk_family.gguf_dtype_problems(shards[0])
+            if problems is not None and not problems:
+                candidate = {"family": "nemochonk", "model": nemochonk_family.community_size(shards[0]), "basis": "nemochonk_community_gguf"}
+            else:
+                candidate = None
+                issues.append("nemochonk_gguf_unsupported")
+                messages.append(nemochonk_family.gguf_unsupported_words_with(shards[0], problems))
         else:
             candidate = None
             issues.append("nemochonk_gguf_unsupported")

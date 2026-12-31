@@ -36,7 +36,7 @@ def make_gguf(*, architecture: str = "nemochonk", tokens: int = 1, merges: int =
         pairs.append(("tokenizer.ggml.pre", 8, _string(pre)))
     header = (b"GGUF" + struct.pack("<IQQ", 3, 1, len(pairs)) +
               b"".join(_string(key) + struct.pack("<I", kind) + value for key, kind, value in pairs))
-    geom = {12: (256, 144), 8: (32, 34), 42: (64, 18)}
+    geom = {12: (256, 144), 8: (32, 34), 42: (64, 18), 13: (256, 176), 14: (256, 210), 16: (256, 66)}
     elements, payload = geom[expert_type]
     header += _string("blk.0.ffn_gate_exps.weight") + struct.pack("<IQIQ", 1, elements, expert_type, 0)
     return header + b"\x00" * (-len(header) % 32) + b"\x00" * payload
@@ -53,25 +53,23 @@ class Import(unittest.TestCase):
         p.write_bytes(data)
         return p
 
-    def test_unsloth_ud_quants_import_as_nemochonk(self):
-        for fname, want in (("NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf", "UD-IQ2_XXS"),
-                            ("NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf", "UD-IQ3_XXS"),
-                            ("NemoChonk-Nano-95B-A7B-Preview-UD-IQ4_XS.gguf", "UD-IQ4_XS"),
-                            ("NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL.gguf", "UD-Q4_K_XL")):
-            p = self.write(fname, make_gguf(tokens=131_072, merges=NEMOCHONK_MERGES))
+    def test_unsloth_ud_builds_are_refused_with_the_exact_types(self):
+        # every Unsloth NemoChonk build is UD: attention/output in Q5_K/Q6_K, tensors the ncx engine does not load
+        for fname, etype, want in (("NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf", 13, "Q5_K"),
+                                   ("NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf", 14, "Q6_K"),
+                                   ("NemoChonk-Nano-95B-A7B-Preview-UD-Q3_K_XL.gguf", 13, "Q5_K")):
+            p = self.write(fname, make_gguf(tokens=131_072, merges=NEMOCHONK_MERGES, expert_type=etype))
             plan = models.plan_import(str(p))
-            sel = plan["candidate_selection"]
-            self.assertEqual((sel["family"], sel["model"], sel["basis"]), ("nemochonk", want, "nemochonk_community_gguf"), fname)
-            self.assertEqual(plan["file_set_status"], "plausible", fname)
-            self.assertEqual(plan["metadata"]["architecture"], "nemochonk")
-            self.assertNotIn("nemochonk_gguf_unsupported", plan["issues"], fname)
+            self.assertIsNone(plan["candidate_selection"], fname)
+            self.assertEqual(plan["issues"], ["nemochonk_gguf_unsupported"], fname)
+            self.assertTrue(any(want in m for m in plan["messages"]), (fname, plan["messages"]))
 
-    def test_iq_family_and_q8_import_and_unsupported_quants_stay_refused(self):
+    def test_pure_iq_and_q8_files_import_and_mixed_files_stay_refused(self):
         for fname, etype, want in (
-            ("NemoChonk-Nano-95B-A7B-IQ2_XS.gguf", 12, True),
-            ("NemoChonk-Nano-95B-A7B-Q8_0.gguf", 8, True),
+            ("NemoChonk-Nano-95B-A7B-IQ2_XS.gguf", 16, True),        # IQ name, IQ tensor: loads
+            ("NemoChonk-Nano-95B-A7B-Q8_0.gguf", 8, True),           # Q8_0 tensor: loads
+            ("NemoChonk-Nano-95B-A7B-IQ2_XXS.gguf", 14, False),      # IQ name but a Q6_K tensor inside: the types decide
             ("NemoChonk-MXFP4_MOE.gguf", 42, False),
-            ("NemoChonk-Nano-95B-A7B-Q3_K_M.gguf", 12, False),
             ("nemochonk-mine.gguf", 12, False),
         ):
             p = self.write(fname, make_gguf(tokens=262_144, merges=NEMOCHONK_MERGES, expert_type=etype))
@@ -81,7 +79,6 @@ class Import(unittest.TestCase):
             else:
                 self.assertIsNone(plan["candidate_selection"], fname)
                 self.assertEqual(plan["issues"], ["nemochonk_gguf_unsupported"], fname)
-                self.assertIn(F.GGUF_UNSUPPORTED_WORDS, plan["plain_issues"], fname)
 
     def test_a_folder_with_an_unsupported_nemochonk_gguf_is_rejected(self):
         self.write("NemoChonk-Nano-95B-A7B-Preview-MXFP4_MOE.gguf", make_gguf(expert_type=42))

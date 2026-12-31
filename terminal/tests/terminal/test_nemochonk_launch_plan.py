@@ -249,12 +249,13 @@ class AdoptAndModelFiles(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertNotIn("--mtp", cfg["args"])                                      # nothing asked for: no drafter flag
 
-    def test_adopt_takes_supported_community_gguf_and_refuses_the_rest(self):
+    def test_adopt_takes_loadable_community_gguf_and_refuses_the_rest(self):
         ok = self.dir / "NemoChonk-Nano-95B-A7B-IQ2_XXS.gguf"
         ok.write_bytes(b"GGUF")
-        cfg, problems = adopt.plan(family="nemochonk", model="IQ2_XXS", model_dir=ok, data_dir=self.dir / "data", src=self.dir, context=32768, kv=None, model_name="m", family_def={},
-                                   log=self.dir / "x.log", backend="cuda", vram_gb=24.0, ram_gb=64.0)
-        self.assertIsNotNone(cfg, problems)                                # the engine dequantizes IQ2_XXS: the community GGUF starts
+        with mock.patch.object(F, "community_gguf_loadable", return_value=True):   # a real IQ file whose tensors the engine reads
+            cfg, problems = adopt.plan(family="nemochonk", model="IQ2_XXS", model_dir=ok, data_dir=self.dir / "data", src=self.dir, context=32768, kv=None, model_name="m", family_def={},
+                                       log=self.dir / "x.log", backend="cuda", vram_gb=24.0, ram_gb=64.0)
+        self.assertIsNotNone(cfg, problems)
         no = self.dir / "NemoChonk-MXFP4_MOE.gguf"
         no.write_bytes(b"GGUF")
         cfg, problems = adopt.plan(family="nemochonk", model="MXFP4_MOE", model_dir=no, data_dir=self.dir / "data", src=self.dir, context=32768, kv=None, model_name="m", family_def={},

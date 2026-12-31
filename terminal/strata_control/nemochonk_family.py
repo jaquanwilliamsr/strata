@@ -1061,11 +1061,19 @@ def companion_of(model_path, name: str) -> Path | None:
 # ---- files a person already has: community GGUF builds and the original safetensors folder (the formats PR #10138's engine reads) ----
 
 GGUF_UNSUPPORTED_WORDS = (
-    "Unsupported community NemoChonk GGUF file: strata-nemochonk runs ISTA-DASLab's official GSQ-RCO GGUFs "
-    "(GSQ-RCO-IQ3_S 37.2 GiB smartest .. GSQ-RCO-IQ2_XXS 26.2 GiB smallest), Strata's .strata packs (Ultra / Compact), "
-    "and community GGUFs whose quants the engine loads (Unsloth UD-IQ2_XXS / UD-IQ3_XXS / UD-IQ4_XS, IQ2..IQ4, Q8_0, Q4_K family). "
-    "Install one from the Models tab, or `strata launch --family nemochonk --model GSQ-RCO-IQ3_S` / `GSQ-RCO-IQ2_XXS`."
+    "Unsupported community NemoChonk GGUF file: strata-nemochonk loads F32, BF16, Q8_0, Q4_K and IQ1..IQ4 tensors only. "
+    "Unsloth's UD builds keep attention/output in Q5_K/Q6_K (the K_XL splits add Q2_K/Q3_K), so none of their NemoChonk GGUFs load; "
+    "ISTA-DASLab's official GSQ-RCO GGUFs (GSQ-RCO-IQ3_S 37.2 GiB smartest .. GSQ-RCO-IQ2_XXS 26.2 GiB smallest) and Strata's .strata packs "
+    "(Ultra / Compact) do. Install one from the Models tab, or `strata launch --family nemochonk --model GSQ-RCO-IQ3_S` / `GSQ-RCO-IQ2_XXS`."
 )
+
+
+def gguf_unsupported_words_with(path, problems):
+    """The refusal words for this file (CHiPS names point to Kujirachan's packs) plus the exact tensor types found in it (e.g. Q5_K, Q6_K)."""
+    base = gguf_unsupported_words(path)
+    if not problems:
+        return base
+    return base + f"  Found in this file: {', '.join(problems)}."
 CHIPS_GGUF_UNSUPPORTED_WORDS = (
     "Unsloth/Kujirachan NemoChonk GGUF files use quantization types (Q5_K/Q6_K/Q2_K/Q3_K/IQ1_S/MXFP4) and 2-shard splits that "
     "strata-nemochonk does not load directly. Use Kujirachan's native CHiPS-Abliterated .strata packs instead — "
@@ -1087,21 +1095,43 @@ COMMUNITY_SIZES = (
     "UD-IQ2_XXS", "UD-IQ3_XXS", "UD-IQ4_XS", "IQ2_XXS", "IQ2_XS", "IQ3_XXS", "IQ3_XS", "IQ4_XS", "IQ4_NL",
     "GGUF",
 )
-#: The quant words of a community GGUF the strata-nemochonk engine actually loads: the IQ2/IQ3/IQ4 family (the GSQ-RCO GGUFs and
-#: Unsloth's UD builds use it; the engine dequantizes every one of them) plus Q8_0 and the Q4_K family (kquant kernels).  The rest of
-#: COMMUNITY_SIZES stays refused (#10327): Q2_K/Q3_K/Q5_K/Q6_K/IQ1_S/MXFP4_MOE and the original BF16 folder are not loaded directly.
+#: The tensor types the strata-nemochonk engine loads from a community GGUF (ncx's gguf_type_to_ncx_code): F32, BF16, Q8_0, Q4_K and the
+#: IQ1..IQ4 family.  Everything else (Q5_K, Q6_K, Q2_K, Q3_K, IQ4_NL, MXFP4, ...) is refused at the terminal with the exact reason: Unsloth's
+#: UD builds keep attention/output in Q5_K/Q6_K, so no Unsloth NemoChonk GGUF loads today; ISTA-DASLab's GSQ-RCO IQ GGUFs and .strata packs do.
+ENGINE_GGUF_TYPES = frozenset({"F32", "BF16", "Q8_0", "Q4_K", "IQ1_S", "IQ1_M", "IQ2_XXS", "IQ2_XS", "IQ2_S", "IQ3_XXS", "IQ3_S", "IQ4_XS"})
+#: The quant words of a community GGUF that can carry only engine-loadable tensors (a name prefilter; the tensor types decide).
 COMMUNITY_GGUF_SUPPORTED = (
-    "UD-IQ2_XXS", "UD-IQ3_XXS", "UD-IQ4_XS", "IQ2_XXS", "IQ2_XS", "IQ3_XXS", "IQ3_XS", "IQ4_XS", "IQ4_NL",
-    "Q8_0", "Q4_K_M", "UD-Q4_K_XL",
+    "IQ2_XXS", "IQ2_XS", "IQ3_XXS", "IQ3_XS", "IQ4_XS", "Q8_0", "Q4_K_M",
 )
 _QUANT_WORD = None
 
 
 def is_supported_community_gguf(path) -> bool:
-    """True when a community .gguf of the person's own carries a quant word strata-nemochonk loads (Unsloth's UD-IQ2_XXS / UD-IQ3_XXS /
-    UD-IQ4_XS, the IQ2..IQ4 family, Q8_0, Q4_K family).  An MTP drafter GGUF beside the model is picked up by build_run_config on its own."""
+    """True when a community .gguf of the person's own is named after a quant the engine loads (IQ2..IQ4 family, Q8_0, Q4_K family).
+    The name is a prefilter only: UD-* builds and the K_XL splits carry Q5_K/Q6_K (or Q2_K/Q3_K) tensors the engine cannot load —
+    gguf_dtype_problems() gives the exact verdict from the tensor types."""
     size = community_size(path)
     return bool(size) and size in COMMUNITY_GGUF_SUPPORTED
+
+
+def community_gguf_loadable(path) -> bool:
+    """True when the name says the quant can load AND every tensor type in the file is one the engine reads (the two-step verdict
+    setup and adopt use; models.plan_import parses the types itself for the exact message)."""
+    if not is_supported_community_gguf(path):
+        return False
+    problems = gguf_dtype_problems(path)
+    return problems is not None and not problems
+
+
+def gguf_dtype_problems(path):
+    """The tensor types in a community GGUF the strata-nemochonk engine cannot load (empty when every tensor loads).  None when the
+    file cannot be inspected at all."""
+    try:
+        from strata_control.gguf_preflight import inspect_metadata
+        types = inspect_metadata(Path(path)).get("tensor_types") or {}
+    except Exception:                                  # noqa: BLE001
+        return None
+    return sorted(t for t in types if t not in ENGINE_GGUF_TYPES)
 
 
 def community_size(path) -> str | None:
