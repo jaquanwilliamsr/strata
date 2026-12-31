@@ -1,5 +1,6 @@
-"""`strata models import --plan` of a NemoChonk GGUF (#10327): the shipped ncx engine reads Strata's `.strata` Compact/Ultra packs only, so community NemoChonk GGUFs (UD-Q4_K_XL, MXFP4_MOE,
-IQ2_XXS, UD-IQ2_XXS ...) are rejected cleanly with `nemochonk_gguf_unsupported` and a plain message pointing to Strata's `.strata` packs."""
+"""`strata models import --plan` of a NemoChonk GGUF (#10327, lifted for the loaded quants): the ncx engine dequantizes the IQ2..IQ4 family,
+Q8_0 and the Q4_K family, so those community GGUFs (Unsloth UD builds included) import as nemochonk; the rest (MXFP4_MOE, Q3_K, unknown files)
+are still rejected cleanly with `nemochonk_gguf_unsupported`."""
 
 from __future__ import annotations
 
@@ -52,31 +53,38 @@ class Import(unittest.TestCase):
         p.write_bytes(data)
         return p
 
-    def test_unsloth_ud_q4_k_xl_is_rejected_with_strata_pack_guidance(self):
-        p = self.write("NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL.gguf", make_gguf(tokens=131_072, merges=NEMOCHONK_MERGES))
-        plan = models.plan_import(str(p))
-        self.assertIsNone(plan["candidate_selection"])
-        self.assertEqual(plan["issues"], ["nemochonk_gguf_unsupported"])
-        self.assertEqual(plan["file_set_status"], "invalid_or_incomplete")
-        self.assertEqual(plan["metadata"]["architecture"], "nemochonk")
-        self.assertTrue(plan["metadata"]["tokenizer_merges_present"])
-        self.assertTrue(any(".strata" in m and "Compact" in m and "Ultra" in m for m in plan["messages"]))
-        self.assertIn(F.GGUF_UNSUPPORTED_WORDS, plan["plain_issues"])
+    def test_unsloth_ud_quants_import_as_nemochonk(self):
+        for fname, want in (("NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf", "UD-IQ2_XXS"),
+                            ("NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf", "UD-IQ3_XXS"),
+                            ("NemoChonk-Nano-95B-A7B-Preview-UD-IQ4_XS.gguf", "UD-IQ4_XS"),
+                            ("NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL.gguf", "UD-Q4_K_XL")):
+            p = self.write(fname, make_gguf(tokens=131_072, merges=NEMOCHONK_MERGES))
+            plan = models.plan_import(str(p))
+            sel = plan["candidate_selection"]
+            self.assertEqual((sel["family"], sel["model"], sel["basis"]), ("nemochonk", want, "nemochonk_community_gguf"), fname)
+            self.assertEqual(plan["file_set_status"], "plausible", fname)
+            self.assertEqual(plan["metadata"]["architecture"], "nemochonk")
+            self.assertNotIn("nemochonk_gguf_unsupported", plan["issues"], fname)
 
-    def test_iq2_xxs_and_mxfp4_ggufs_are_rejected_cleanly(self):
-        for fname, etype in (
-            ("NemoChonk-Nano-95B-A7B-IQ2_XXS.gguf", 12),
-            ("NemoChonk-Nano-95B-A7B-UD-IQ2_XXS.gguf", 12),
-            ("NemoChonk-MXFP4_MOE.gguf", 42),
-            ("nemochonk-mine.gguf", 12),
+    def test_iq_family_and_q8_import_and_unsupported_quants_stay_refused(self):
+        for fname, etype, want in (
+            ("NemoChonk-Nano-95B-A7B-IQ2_XS.gguf", 12, True),
+            ("NemoChonk-Nano-95B-A7B-Q8_0.gguf", 8, True),
+            ("NemoChonk-MXFP4_MOE.gguf", 42, False),
+            ("NemoChonk-Nano-95B-A7B-Q3_K_M.gguf", 12, False),
+            ("nemochonk-mine.gguf", 12, False),
         ):
             p = self.write(fname, make_gguf(tokens=262_144, merges=NEMOCHONK_MERGES, expert_type=etype))
             plan = models.plan_import(str(p))
-            self.assertIsNone(plan["candidate_selection"], fname)
-            self.assertEqual(plan["issues"], ["nemochonk_gguf_unsupported"], fname)
+            if want:
+                self.assertIsNotNone(plan["candidate_selection"], fname)
+            else:
+                self.assertIsNone(plan["candidate_selection"], fname)
+                self.assertEqual(plan["issues"], ["nemochonk_gguf_unsupported"], fname)
+                self.assertIn(F.GGUF_UNSUPPORTED_WORDS, plan["plain_issues"], fname)
 
-    def test_a_folder_with_a_nemochonk_gguf_is_rejected(self):
-        self.write("NemoChonk-Nano-95B-A7B-Preview-Q4_K_M.gguf", make_gguf())
+    def test_a_folder_with_an_unsupported_nemochonk_gguf_is_rejected(self):
+        self.write("NemoChonk-Nano-95B-A7B-Preview-MXFP4_MOE.gguf", make_gguf(expert_type=42))
         plan = models.plan_import(str(self.dir))
         self.assertIsNone(plan["candidate_selection"])
         self.assertEqual(plan["issues"], ["nemochonk_gguf_unsupported"])

@@ -77,6 +77,26 @@ class Pins(unittest.TestCase):
             self.assertEqual(F.community_size(Path(d) / "NemoChonk-x.gguf"), "GGUF")
             self.assertEqual(F.local_model_in(d), gg)
 
+    def test_supported_community_gguf_quants(self):
+        # the engine dequantizes the IQ2..IQ4 family, Q8_0 and the Q4_K family (kquant); the rest stays refused (#10327)
+        with tempfile.TemporaryDirectory() as d:
+            for name, want in [("NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf", True),
+                               ("NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf", True),
+                               ("NemoChonk-Nano-95B-A7B-Preview-UD-IQ4_XS.gguf", True),
+                               ("NemoChonk-Nano-95B-A7B-IQ2_XS.gguf", True),
+                               ("NemoChonk-Nano-95B-A7B-IQ4_NL.gguf", True),
+                               ("NemoChonk-Nano-95B-A7B-Q8_0.gguf", True),
+                               ("NemoChonk-Nano-95B-A7B-UD-Q4_K_XL.gguf", True),
+                               ("NemoChonk-Nano-95B-A7B-MXFP4_MOE.gguf", False),
+                               ("NemoChonk-Nano-95B-A7B-Q3_K_M.gguf", False),
+                               ("NemoChonk-x.gguf", False)]:
+                p = Path(d) / name
+                p.write_bytes(b"GGUF")
+                self.assertEqual(F.is_supported_community_gguf(p), want, name)
+            self.assertFalse(F.is_supported_community_gguf(Path(d) / F.MODEL_FILES["Compact"]))
+            words = F.gguf_unsupported_words(Path(d) / "NemoChonk-Nano-95B-A7B-Q3_K_M.gguf")
+            self.assertIn("UD-IQ2_XXS", words)          # the refusal now names the community quants that DO run
+
     def test_original_folder_is_the_safetensors_size(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "params.json").write_text("{}", encoding="utf-8")

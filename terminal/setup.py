@@ -18498,7 +18498,7 @@ def install_nemochonk(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopt
         elif p.is_dir():
             cand = nemochonk_family.local_model_in(p, build=req_build or a.model)
             local = cand
-        if local is not None and local.suffix.lower() == ".gguf" and not nemochonk_family.is_gsqrco_path(local):
+        if local is not None and local.suffix.lower() == ".gguf" and not nemochonk_family.is_gsqrco_path(local) and not nemochonk_family.is_supported_community_gguf(local):
             fail(nemochonk_family.gguf_unsupported_words(local), "install GSQ-RCO-IQ3_S..IQ2_XXS (.gguf) or Compact / Ultra (.strata) instead")
         if local is not None and local.suffix.lower() == ".strata":
             own_strata_check(local)

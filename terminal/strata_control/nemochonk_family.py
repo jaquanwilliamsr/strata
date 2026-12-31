@@ -1062,7 +1062,8 @@ def companion_of(model_path, name: str) -> Path | None:
 
 GGUF_UNSUPPORTED_WORDS = (
     "Unsupported community NemoChonk GGUF file: strata-nemochonk runs ISTA-DASLab's official GSQ-RCO GGUFs "
-    "(GSQ-RCO-IQ3_S 37.2 GiB smartest .. GSQ-RCO-IQ2_XXS 26.2 GiB smallest) and Strata's .strata packs (Ultra / Compact). "
+    "(GSQ-RCO-IQ3_S 37.2 GiB smartest .. GSQ-RCO-IQ2_XXS 26.2 GiB smallest), Strata's .strata packs (Ultra / Compact), "
+    "and community GGUFs whose quants the engine loads (Unsloth UD-IQ2_XXS / UD-IQ3_XXS / UD-IQ4_XS, IQ2..IQ4, Q8_0, Q4_K family). "
     "Install one from the Models tab, or `strata launch --family nemochonk --model GSQ-RCO-IQ3_S` / `GSQ-RCO-IQ2_XXS`."
 )
 CHIPS_GGUF_UNSUPPORTED_WORDS = (
@@ -1086,7 +1087,21 @@ COMMUNITY_SIZES = (
     "UD-IQ2_XXS", "UD-IQ3_XXS", "UD-IQ4_XS", "IQ2_XXS", "IQ2_XS", "IQ3_XXS", "IQ3_XS", "IQ4_XS", "IQ4_NL",
     "GGUF",
 )
+#: The quant words of a community GGUF the strata-nemochonk engine actually loads: the IQ2/IQ3/IQ4 family (the GSQ-RCO GGUFs and
+#: Unsloth's UD builds use it; the engine dequantizes every one of them) plus Q8_0 and the Q4_K family (kquant kernels).  The rest of
+#: COMMUNITY_SIZES stays refused (#10327): Q2_K/Q3_K/Q5_K/Q6_K/IQ1_S/MXFP4_MOE and the original BF16 folder are not loaded directly.
+COMMUNITY_GGUF_SUPPORTED = (
+    "UD-IQ2_XXS", "UD-IQ3_XXS", "UD-IQ4_XS", "IQ2_XXS", "IQ2_XS", "IQ3_XXS", "IQ3_XS", "IQ4_XS", "IQ4_NL",
+    "Q8_0", "Q4_K_M", "UD-Q4_K_XL",
+)
 _QUANT_WORD = None
+
+
+def is_supported_community_gguf(path) -> bool:
+    """True when a community .gguf of the person's own carries a quant word strata-nemochonk loads (Unsloth's UD-IQ2_XXS / UD-IQ3_XXS /
+    UD-IQ4_XS, the IQ2..IQ4 family, Q8_0, Q4_K family).  An MTP drafter GGUF beside the model is picked up by build_run_config on its own."""
+    size = community_size(path)
+    return bool(size) and size in COMMUNITY_GGUF_SUPPORTED
 
 
 def community_size(path) -> str | None:

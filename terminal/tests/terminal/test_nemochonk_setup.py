@@ -130,7 +130,7 @@ class Install(unittest.TestCase):
         nv = {"index": 0, "name": "RTX 3090", "vram_gb": 24.0, "arch": "86"}
         with tempfile.TemporaryDirectory(prefix="strata-nemo-inst-") as td:
             home_dir = Path(td)
-            gguf = home_dir / "NemoChonk-Nano-95B-Q4_K_M.gguf"
+            gguf = home_dir / "NemoChonk-Nano-95B-Q3_K_M.gguf"              # Q4_K_M / IQ2..IQ4 / Q8_0 start now; Q3_K stays refused
             gguf.write_bytes(b"GGUF")
             a = ns(gguf_dir=str(gguf), models_dir=str(home_dir / "models"))
             with mock.patch.object(strata_setup, "fail", side_effect=SystemExit(1)) as m_fail:
@@ -138,7 +138,7 @@ class Install(unittest.TestCase):
                     self.run_install(a, nv, 64.0, home_dir)
             self.assertTrue(m_fail.called)
             self.assertIn(".strata", m_fail.call_args[0][0])
-            self.assertFalse((home_dir / "strata-nemochonk-q4_k_m.json").exists())
+            self.assertFalse((home_dir / "strata-nemochonk-q3_k_m.json").exists())
 
     def test_nothing_to_install_without_a_source_stops_plainly(self):
         nv = {"index": 0, "name": "RTX 3090", "vram_gb": 24.0, "arch": "86"}

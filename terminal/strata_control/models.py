@@ -1430,8 +1430,11 @@ def plan_import(raw_path: str) -> dict:
         if shards and nemochonk_family.is_gsqrco_path(shards[0]):
             gsq_b = nemochonk_family.build_of_file(shards[0]) or nemochonk_family.GSQRCO_SMARTEST_BUILD
             candidate = {"family": "nemochonk", "model": gsq_b, "basis": "nemochonk_gguf"}
+        elif shards and nemochonk_family.is_supported_community_gguf(shards[0]):
+            # #10327 lifted for the IQ2..IQ4 / Q8_0 / Q4_K family: the engine dequantizes them (Unsloth UD builds included); an mtp-*.gguf
+            # beside the model drafts.  The other community quants stay refused below.
+            candidate = {"family": "nemochonk", "model": nemochonk_family.community_size(shards[0]), "basis": "nemochonk_community_gguf"}
         else:
-            # #10327: community/Unsloth .gguf files use unsupported quant types; official ISTA-DASLab GSQ-RCO GGUFs and .strata packs are supported.
             candidate = None
             issues.append("nemochonk_gguf_unsupported")
             messages.append(nemochonk_family.gguf_unsupported_words(shards[0] if shards else None))
@@ -1531,7 +1534,7 @@ def plan_import(raw_path: str) -> dict:
         candidate = None                                  # nothing is chosen for the person
     if candidate is None and not {"multiple_model_groups", "incomplete_or_invalid_shard_set", "hy4_flash_gguf_needs_nvidia", "hy40_engram_rejected", "nemochonk_gguf_unsupported"} & set(issues):
         issues.append("unrecognized_or_unsupported_model_variant")
-    elif candidate is not None and metadata is not None and candidate.get("basis") not in ("inkling2_gguf", "nemochonk_gguf"):
+    elif candidate is not None and metadata is not None and candidate.get("basis") not in ("inkling2_gguf", "nemochonk_gguf", "nemochonk_community_gguf"):
         expected = set(candidate["expected_expert_types"] or ())
         if not observed_experts or observed_experts - expected:
             issues.append("missing_or_unexpected_expert_quantization")
