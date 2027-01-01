@@ -47,6 +47,7 @@ static SampleOptions to_sample_options(const WireSampleOptions& w) noexcept {
     out.penalty_freq = w.penalty_freq;
     out.penalty_present = w.penalty_present;
     out.penalty_last_n = w.penalty_last_n;
+    out.ignore_eos = w.ignore_eos;
     return out;
 }
 

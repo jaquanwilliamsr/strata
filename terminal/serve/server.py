@@ -2086,6 +2086,12 @@ class StrataEngine:
     def sampling_keys(sampling: dict, *, hy4: bool = False, inkling: bool = False, ling32: bool = False, split: bool = False, nemochonk: bool = False, muse: bool = False) -> str:
         if muse:
             keys = ""
+            reuse = sampling.get("cache_prompt")
+            if type(reuse) is bool:
+                keys += f" cache_prompt={int(reuse)}"
+            ignore = sampling.get("ignore_eos")
+            if type(ignore) is bool:
+                keys += f" ignore_eos={int(ignore)}"
             t = sampling.get("temperature")
             if isinstance(t, (int, float)) and float(t) > 0.0:
                 keys += f" temperature={float(t)!r}"
@@ -9266,9 +9272,10 @@ class Service:
                                     if force and parser.state == "reasoning" and parser.buf == THINK_END:
                                         opens = True    # #537: the held </think> was the end: the call opens there
                                         break
-                                    finish = "stop"
-                                    raw_ids.append(t)
-                                    break
+                                    if not (self.muse and sampling.get("ignore_eos") is True):
+                                        finish = "stop"
+                                        raw_ids.append(t)
+                                        break
                                 raw_ids.append(t)
                                 seg.append(t)
                                 thinking_n += (parser.state in ("reasoning", "rcall") or getattr(parser, "reasoning_now", False))

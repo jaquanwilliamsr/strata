@@ -199,6 +199,20 @@ class ServeParityTest(unittest.TestCase):
         self.assertIn("penalty_present=1.2", keys)
         self.assertIn("penalty_last_n=64", keys)
 
+    def test_muse_sampling_keys_forward_cache_controls(self):
+        from serve import server
+        keys = server.StrataEngine.sampling_keys(
+            {"cache_prompt": False, "ignore_eos": True}, muse=True)
+        self.assertIn("cache_prompt=0", keys)
+        self.assertIn("ignore_eos=1", keys)
+        keys = server.StrataEngine.sampling_keys(
+            {"cache_prompt": True, "ignore_eos": False}, muse=True)
+        self.assertIn("cache_prompt=1", keys)
+        self.assertIn("ignore_eos=0", keys)
+        keys = server.StrataEngine.sampling_keys({}, muse=True)
+        self.assertNotIn("cache_prompt=", keys)
+        self.assertNotIn("ignore_eos=", keys)
+
     def test_executable_only_muse_config_sets_arch_and_avoids_qwen_defaults(self):
         from serve import server
         from serve.server_parts import http_api

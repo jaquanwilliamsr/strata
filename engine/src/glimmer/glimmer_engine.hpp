@@ -20,6 +20,7 @@ struct SampleOptions {
     float penalty_freq = 0.0f;
     float penalty_present = 0.0f;
     int penalty_last_n = 0;
+    bool ignore_eos = false;
     bool penalties_active() const {
         return penalty_last_n != 0 &&
                (penalty_repeat != 1.0f || penalty_freq != 0.0f || penalty_present != 0.0f);

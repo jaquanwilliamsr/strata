@@ -1295,27 +1295,37 @@ private:
     std::vector<void*> ptrs_;
 };
 
-int32_t sample_from_logits(const float* logits, int vocab, const SampleOptions& opts, std::mt19937_64& rng) {
+int32_t sample_from_logits(const float* logits, int vocab, const SampleOptions& opts, std::mt19937_64& rng,
+                           int eos_id, int eot_id) {
+    const auto excluded = [&](int id) {
+        return opts.ignore_eos && (id == eos_id || id == eot_id);
+    };
     if (opts.temperature <= 0.0f) {
-        int best = 0;
-        float best_v = logits[0];
-        for (int i = 1; i < vocab; ++i) {
-            if (logits[i] > best_v) { best_v = logits[i]; best = i; }
+        int best = -1;
+        float best_v = -std::numeric_limits<float>::infinity();
+        for (int i = 0; i < vocab; ++i) {
+            if (!excluded(i) && (best < 0 || logits[i] > best_v)) {
+                best_v = logits[i];
+                best = i;
+            }
         }
-        return best;
+        return best >= 0 ? best : 0;
     }
     struct Cand { int id; float p; };
     std::vector<Cand> cands;
     cands.reserve(opts.top_k > 0 ? std::min(opts.top_k, vocab) : 256);
 
-    float max_l = logits[0];
-    for (int i = 1; i < vocab; ++i) max_l = std::max(max_l, logits[i]);
+    float max_l = -std::numeric_limits<float>::infinity();
+    for (int i = 0; i < vocab; ++i) {
+        if (!excluded(i)) max_l = std::max(max_l, logits[i]);
+    }
 
     const float inv_t = 1.0f / opts.temperature;
     for (int i = 0; i < vocab; ++i) {
-        cands.push_back({i, (logits[i] - max_l) * inv_t});
+        if (!excluded(i)) cands.push_back({i, (logits[i] - max_l) * inv_t});
     }
-    if (opts.top_k > 0 && opts.top_k < vocab) {
+    if (cands.empty()) return 0;
+    if (opts.top_k > 0 && opts.top_k < static_cast<int>(cands.size())) {
         std::nth_element(cands.begin(), cands.begin() + opts.top_k, cands.end(),
                          [](const Cand& a, const Cand& b) { return a.p > b.p; });
         cands.resize(static_cast<size_t>(opts.top_k));
@@ -7590,7 +7600,7 @@ struct GlimmerEngine::Impl {
         const int td = tail_device();
         auto& w = ws[td];
         GLIMMER_CUDA_CHECK(cudaSetDevice(td));
-        if (opts.temperature <= 0.0f) {
+        if (opts.temperature <= 0.0f && !opts.ignore_eos) {
             if ((model.cfg.vocab_size & 3) == 0 && w.topk_part != nullptr) {
                 constexpr int kSplits = 32;
                 kernels::k_argmax_s1<<<dim3(kSplits, 1), 256, 0, w.stream>>>(
@@ -7616,7 +7626,8 @@ struct GlimmerEngine::Impl {
             cudaMemcpyDeviceToHost, w.stream));
         GLIMMER_CUDA_CHECK(cudaStreamSynchronize(w.stream));
         check_tp_ar_ok();
-        return sample_from_logits(h_logits.data(), model.cfg.vocab_size, opts, rng);
+        return sample_from_logits(h_logits.data(), model.cfg.vocab_size, opts, rng,
+                                  model.cfg.eos_id, model.cfg.eot_id);
     }
 
     std::vector<int32_t> verify_tokens_greedy(int count) {
@@ -8748,7 +8759,7 @@ struct GlimmerEngine::Impl {
             ensure_kv_mapped(std::min(max_ctx, n_prompt + max_tokens));
 
             const bool pen_on = opts.penalties_active();
-            const bool greedy_fast = (opts.temperature <= 0.0f && !pen_on);
+            const bool greedy_fast = (opts.temperature <= 0.0f && !pen_on && !opts.ignore_eos);
             for (int off = 0; off < n_prompt; off += kMaxChunk) {
                 const int chunk = std::min(kMaxChunk, n_prompt - off);
                 const bool is_last = (off + chunk == n_prompt);
@@ -8773,7 +8784,7 @@ struct GlimmerEngine::Impl {
 
             out_first_token = tok;
             out_prompt_ms = (now_sec() - t0) * 1000.0;
-            const bool hit_eos = (tok == cfg.eos_id || tok == cfg.eot_id);
+            const bool hit_eos = !opts.ignore_eos && (tok == cfg.eos_id || tok == cfg.eot_id);
             out_done = hit_eos || (max_tokens <= 1) || (n_prompt >= max_ctx);
             if (!out_done) {
                 st.active = true;
@@ -8841,7 +8852,7 @@ struct GlimmerEngine::Impl {
         }
 
         const bool pen_on = opts.penalties_active();
-        const bool greedy_fast = (opts.temperature <= 0.0f && !pen_on);
+        const bool greedy_fast = (opts.temperature <= 0.0f && !pen_on && !opts.ignore_eos);
         // Split [reused .. n_prompt-2] (prefill chunks) and [n_prompt-1] (T=1) so Slot 0 and
         // prefix-reusing Slots 1..N evaluate the final prompt token through the exact same T=1 path.
         const int prefix_end = (reused < n_prompt - 1) ? (n_prompt - 1) : reused;
@@ -8899,7 +8910,7 @@ struct GlimmerEngine::Impl {
         out_first_token = tok;
         out_prompt_ms = (now_sec() - t0) * 1000.0;
 
-        const bool hit_eos = (tok == cfg.eos_id || tok == cfg.eot_id);
+        const bool hit_eos = !opts.ignore_eos && (tok == cfg.eos_id || tok == cfg.eot_id);
         out_done = hit_eos || (max_tokens <= 1) || (n_prompt >= max_ctx);
         if (!out_done) {
             st.active = true;
@@ -8937,7 +8948,7 @@ struct GlimmerEngine::Impl {
             const int s = active[0];
             auto& st = batch_slots_state[static_cast<size_t>(s)];
             const bool pen_on = st.opts.penalties_active();
-            const bool greedy_fast = (st.opts.temperature <= 0.0f && !pen_on);
+            const bool greedy_fast = (st.opts.temperature <= 0.0f && !pen_on && !st.opts.ignore_eos);
             ensure_kv_mapped(std::min(max_ctx, st.pos + 1));
             forward_target(&st.last_token, 1, st.pos,
                            greedy_fast ? LogitMode::LastGreedyArgmax : LogitMode::LastRaw, false);
@@ -8954,7 +8965,7 @@ struct GlimmerEngine::Impl {
             st.all_tokens.push_back(tok);
             if (pen_on) st.pen_hist.push_back(tok);
 
-            const bool hit_eos = (tok == cfg.eos_id || tok == cfg.eot_id);
+            const bool hit_eos = !st.opts.ignore_eos && (tok == cfg.eos_id || tok == cfg.eot_id);
             const bool hit_len = (st.generated >= st.max_tokens) || (st.pos >= max_ctx);
             BatchSlotStep step;
             step.slot = s;
@@ -8981,6 +8992,7 @@ struct GlimmerEngine::Impl {
         if (gpu_emb) wait_h_tok();
         else wait_h_emb();
         bool all_greedy_no_pen = true;
+        bool any_ignore_eos = false;
         std::vector<int> step_slots;
         step_slots.reserve(static_cast<size_t>(B_actual));
         for (int i = 0; i < B_actual; ++i) {
@@ -9010,7 +9022,8 @@ struct GlimmerEngine::Impl {
                 model.dequant_embeddings_to_f32(&st.last_token, 1,
                                                 h_emb.get() + static_cast<size_t>(lane) * static_cast<size_t>(H));
             }
-            if (st.opts.temperature > 0.0f || st.opts.penalties_active()) {
+            if (st.opts.ignore_eos) any_ignore_eos = true;
+            if (st.opts.temperature > 0.0f || st.opts.penalties_active() || st.opts.ignore_eos) {
                 all_greedy_no_pen = false;
             }
         }
@@ -9078,7 +9091,7 @@ struct GlimmerEngine::Impl {
                 static_cast<size_t>(B_run) * sizeof(int32_t),
                 cudaMemcpyDeviceToHost, w.stream));
             GLIMMER_CUDA_CHECK(cudaStreamSynchronize(w.stream));
-        } else if (use_batch_sync_consolidate) {
+        } else if (use_batch_sync_consolidate && !any_ignore_eos) {
             const int td = model.num_gpus - 1;
             auto& tw = ws[td];
             GLIMMER_CUDA_CHECK(cudaSetDevice(td));
@@ -9139,7 +9152,8 @@ struct GlimmerEngine::Impl {
                 if (st.opts.temperature > 0.0f) {
                     const size_t off = static_cast<size_t>(i) * static_cast<size_t>(cfg.vocab_size);
                     h_batch_tokens.get()[i] = sample_from_logits(
-                        h_batch_logits.get() + off, cfg.vocab_size, st.opts, st.rng);
+                        h_batch_logits.get() + off, cfg.vocab_size, st.opts, st.rng,
+                        cfg.eos_id, cfg.eot_id);
                 }
             }
         } else {
@@ -9169,7 +9183,7 @@ struct GlimmerEngine::Impl {
             st.all_tokens.push_back(tok);
             if (st.opts.penalties_active()) st.pen_hist.push_back(tok);
 
-            const bool hit_eos = (tok == cfg.eos_id || tok == cfg.eot_id);
+            const bool hit_eos = !st.opts.ignore_eos && (tok == cfg.eos_id || tok == cfg.eot_id);
             const bool hit_len = (st.generated >= st.max_tokens) || (st.pos >= max_ctx);
 
             BatchSlotStep step;
@@ -9681,9 +9695,9 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
         throw std::runtime_error("Cannot run solo generate while batch slots are active");
     }
 
-    const bool use_dflash = impl_->model.df_cfg.enabled;
+    const bool use_dflash = impl_->model.df_cfg.enabled && !opts.ignore_eos;
     const bool pen_on = opts.penalties_active();
-    const bool greedy_fast = (opts.temperature <= 0.0f && !pen_on);
+    const bool greedy_fast = (opts.temperature <= 0.0f && !pen_on && !opts.ignore_eos);
     impl_->ensure_kv_mapped(start_pos + n_prompt + max_tokens + (use_dflash ? impl_->model.df_cfg.block_size : 0));
 
     int cached = 0;
@@ -9891,7 +9905,7 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
         tok = prefill_argmax_ready ? prefill_argmax_tok : impl_->read_argmax_one();
     } else {
         if (pen_on) impl_->apply_penalties_gpu(0, 1, pen_hist, nullptr, opts);
-        if (impl_->use_ze_spec && opts.temperature > 0.0f) {
+        if (impl_->use_ze_spec && !opts.ignore_eos && opts.temperature > 0.0f) {
             const int td = impl_->tail_device();
             auto& w = impl_->ws[td];
             GLIMMER_CUDA_CHECK(cudaSetDevice(td));
@@ -9950,7 +9964,8 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
     double prof_draft_s = 0.0, prof_target_s = 0.0, prof_taps_s = 0.0;
 
     // Decoupled Suffix Lookahead: runs cleanly standalone (NO DFlash-2 required) AND chained ahead of DFlash-2!
-    const bool suffix_active = impl_->use_suffix && (opts.temperature <= 0.0f || impl_->use_ze_spec);
+    const bool suffix_active = impl_->use_suffix && !opts.ignore_eos &&
+                               (opts.temperature <= 0.0f || impl_->use_ze_spec);
     if (suffix_active) {
         const auto& suf_seed = (penalty_prompt_override != nullptr && !penalty_prompt_override->empty())
                                    ? *penalty_prompt_override
@@ -9969,7 +9984,7 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
             next_tok = impl_->read_argmax_one();
         } else {
             if (pen_on) impl_->apply_penalties_gpu(0, 1, pen_hist, nullptr, opts);
-            if (impl_->use_ze_spec && opts.temperature > 0.0f) {
+            if (impl_->use_ze_spec && !opts.ignore_eos && opts.temperature > 0.0f) {
                 const int td = impl_->tail_device();
                 auto& w = impl_->ws[td];
                 GLIMMER_CUDA_CHECK(cudaSetDevice(td));
@@ -10008,7 +10023,7 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
         int suffix_miss_streak = 0;
 
         while (static_cast<int>(generated.size()) < max_tokens &&
-               tok != cfg.eos_id && tok != cfg.eot_id &&
+               (opts.ignore_eos || (tok != cfg.eos_id && tok != cfg.eot_id)) &&
                pos < impl_->max_ctx) {
             const int rem_ctx = impl_->max_ctx - pos;
             const int rem_gen = max_tokens - static_cast<int>(generated.size());
@@ -10246,7 +10261,7 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
                     if (pen_on) pen_hist.push_back(t);
                 }
                 tok = t;
-                if (t == cfg.eos_id || t == cfg.eot_id) { hit_eos = true; break; }
+                if (!opts.ignore_eos && (t == cfg.eos_id || t == cfg.eot_id)) { hit_eos = true; break; }
             }
             stats.drafts_offered += offer_cap;
             stats.drafts_accepted += retained_accepted;
@@ -10271,7 +10286,7 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
     } else if (suffix_active) {
         // Standalone Adaptive Suffix Lookahead (W in {1, 2, 4, 8, 16, 32, 64}, ZERO DFlash-2 required!).
         while (static_cast<int>(generated.size()) < max_tokens &&
-               tok != cfg.eos_id && tok != cfg.eot_id &&
+               (opts.ignore_eos || (tok != cfg.eos_id && tok != cfg.eot_id)) &&
                pos < impl_->max_ctx) {
             const int rem_ctx = impl_->max_ctx - pos;
             const int rem_gen = max_tokens - static_cast<int>(generated.size());
@@ -10347,7 +10362,7 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
                     if (pen_on) pen_hist.push_back(t);
                 }
                 tok = t;
-                if (t == cfg.eos_id || t == cfg.eot_id) { hit_eos = true; break; }
+                if (!opts.ignore_eos && (t == cfg.eos_id || t == cfg.eot_id)) { hit_eos = true; break; }
             }
             stats.drafts_offered += offer_cap;
             stats.drafts_accepted += retained_accepted;
@@ -10365,7 +10380,7 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
     } else {
         // Plain autoregressive T=1 decode (with fused logits epilogue + CUDA Graph).
         while (static_cast<int>(generated.size()) < max_tokens &&
-               tok != cfg.eos_id && tok != cfg.eot_id &&
+               (opts.ignore_eos || (tok != cfg.eos_id && tok != cfg.eot_id)) &&
                pos < impl_->max_ctx) {
             if (!emit_one_width1(/*capture_taps=*/false)) break;
         }

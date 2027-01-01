@@ -101,6 +101,8 @@ class Hardening(unittest.TestCase):
                 ("/v1/chat/completions", {**chat, "temperature": "abc"}, "temperature"),
                 ("/v1/chat/completions", {**chat, "top_k": 40.0}, "top_k"),
                 ("/v1/chat/completions", {**chat, "seed": "x7"}, "seed"),
+                ("/v1/chat/completions", {**chat, "cache_prompt": 0}, "cache_prompt"),
+                ("/v1/chat/completions", {**chat, "ignore_eos": "yes"}, "ignore_eos"),
                 ("/v1/messages", {**chat, "top_k": [40]}, "top_k"),
                 ("/v1/messages", {**chat, "repetition_penalty": {"a": 1}}, "repetition_penalty"),
                 ("/v1/messages", {**chat, "presence_penalty": True}, "presence_penalty"),

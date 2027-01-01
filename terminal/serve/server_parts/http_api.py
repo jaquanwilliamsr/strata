@@ -671,6 +671,10 @@ def check_request_sampling(req) -> None:
     lct = (req or {}).get("loop_cd_thinking")
     if lct is not None and not isinstance(lct, bool):
         raise ValueError("loop_cd_thinking: true or false")
+    for key in ("cache_prompt", "ignore_eos"):
+        value = (req or {}).get(key)
+        if value is not None and type(value) is not bool:
+            raise ValueError(f"{key}: true or false")
 
 
 # the API's model name per model family (the GGUF architecture, "arch" in the config) when the config names none
